@@ -801,6 +801,15 @@ describe.skipIf(!safe || !haveWorkbook)('database', () => {
     const { wordingsView } = await import('../src/wordings-view.js');
     await upsertProduct(pool, { name: 'Seekh Platter', category: 'BBQ' });
     await upsertProduct(pool, { name: 'Goat Karahi', category: 'Karahi' });
+    // A ProductID already held under another name is the same product renamed; a name already another product's takes the ID.
+    const old = await upsertProduct(pool, { key: 'T-901', name: 'Ghee Test Paratha' });
+    const renamed = await upsertProduct(pool, { key: 'T-901', name: 'Test Paratha with Chai' });
+    expect([renamed.id, renamed.name, renamed.key]).toEqual([old.id, 'Test Paratha with Chai', 't-901']);
+    const other = await upsertProduct(pool, { name: 'Test Mooli' });
+    const taken = await upsertProduct(pool, { key: 'T-901', name: 'Test Mooli' });
+    expect([taken.id, taken.key]).toEqual([other.id, 't-901']);
+    expect((await pool.query('select key from products where id = $1', [old.id])).rows[0].key).toBe('test paratha with chai');
+    await pool.query('delete from products where id = any($1)', [[old.id, other.id]]);
     const s = await addSlogan(pool, { item: 'BBQ', headline: 'Smoke and salt', caption: 'Off the coals.', source: 'owner-web' });
     expect((await slogansFor(pool, ['Seekh Platter'])).map((x) => x.id)).toContain(s.id);
     expect((await slogansFor(pool, ['Goat Karahi'])).map((x) => x.id)).not.toContain(s.id);

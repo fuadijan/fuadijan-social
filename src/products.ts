@@ -51,11 +51,19 @@ export function productStatus(s: string | null | undefined): ProductStatus {
 
 const COLS = 'id, key, name, name_key, category, status, series, template, launch, hero, notes';
 
-/** Insert or update by name (the sheet's ProductID, when given, is kept as the key). */
+/**
+ * Insert or update by name (the sheet's ProductID, when given, is kept as the key). A ProductID the roster already
+ * holds under another name is the same product renamed; if the new name is already another product's, that one takes
+ * the ID and the old holder goes back to being keyed by its name.
+ */
 export async function upsertProduct(db: Db, p: ProductInput): Promise<Product> {
   const name = p.name.trim().replace(/\s+/g, ' ');
   const nameKey = itemKey(name);
   const key = (p.key ?? '').trim().toLowerCase() || nameKey;
+  if ((p.key ?? '').trim()) {
+    await db.query('update products set name = $2, name_key = $3, updated_at = now() where key = $1 and name_key <> $3 and not exists (select 1 from products where name_key = $3)', [key, name, nameKey]);
+    await db.query('update products set key = name_key, updated_at = now() where key = $1 and name_key <> $2', [key, nameKey]);
+  }
   const { rows } = await db.query<Product>(
     `insert into products (key, name, name_key, category, status, series, template, launch, hero, notes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      on conflict (name_key) do update set key = excluded.key, name = excluded.name, category = coalesce(excluded.category, products.category),
