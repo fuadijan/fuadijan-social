@@ -72,8 +72,8 @@ describe('the post record', () => {
 
 describe('the brand line', () => {
   it('says smoked only from the day charcoal arrives', () => {
-    expect(brandLineOn('2026-12-14')).toBe('GRILLED. ROOTED IN TRADITION.');
-    expect(brandLineOn('2026-12-15')).toBe('SMOKED. GRILLED. ROOTED IN TRADITION.');
+    expect(brandLineOn('2026-11-28')).toBe('GRILLED. ROOTED IN TRADITION.');
+    expect(brandLineOn('2026-11-29')).toBe('SMOKED. GRILLED. ROOTED IN TRADITION.');
     expect(brandLineOn(null)).toBe('SMOKED. GRILLED. ROOTED IN TRADITION.');
     // A karahi is neither smoked nor grilled, before the charcoal launch or after it.
     expect(brandLineOn('2026-11-04', undefined, true)).toBe('ROOTED IN TRADITION.');

@@ -17,7 +17,7 @@ export interface PackSettings {
 export const BRAND_LINE = 'SMOKED. GRILLED. ROOTED IN TRADITION.';
 
 /** Charcoal arrives on this date, and only then is "smoked" literally true: until it, the line starts at "Grilled". */
-export const SMOKED_FROM = '2026-12-15';
+export const SMOKED_FROM = '2026-11-29';
 export function brandLineOn(date: string | null | undefined, line: string = BRAND_LINE, karahi = false): string {
   // A karahi is cooked in the wok, neither smoked nor grilled, so its post keeps only the last part of the line.
   if (karahi) return line.replace(/^.*?(?=rooted in tradition)/i, '');
