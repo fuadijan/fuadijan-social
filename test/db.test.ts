@@ -364,6 +364,19 @@ describe.skipIf(!safe || !haveWorkbook)('database', () => {
     await april([['2027-04-07', 'Wednesday', 'Chapli Kebab', 'FROM THE FIRE', 'Reel', 'NEW\nCHAPLI', 'Fresh start.', 'High']]);
     expect(await loadWorkbook(pool, rec, { keepStarted: true })).toMatchObject({ plan: '2027-04', inserted: 1, updated: 0 });
     expect((await rowByDay(pool, 1, '2027-04'))!.content?.canva_headline).toBe('NEW\nCHAPLI');
+    // A plan that ran into the next month is replaced there by that month's workbook: a post not yet started is
+    // retired, a started one stays and its PostID is not added a second time.
+    const dated = ['PostID', 'Date', 'Day', 'ProductID', 'Series', 'Format', 'Hook'];
+    const post = (id: string, date: string, day: string, hook: string) => [id, date, day, 'PRD-08', 'FROM THE FIRE', 'Reel', hook];
+    const over = join(dir, 'over.xlsx');
+    await writeWorkbook(over, [{ name: 'Operational Calendar', rows: [dated, post('J-30', '2027-06-30', 'Wednesday', 'June.'), post('J-01', '2027-07-01', 'Thursday', 'Old first.'), post('J-02', '2027-07-02', 'Friday', 'Old second.')] }]);
+    expect(await loadWorkbook(pool, over, { keepStarted: true })).toMatchObject({ plan: '2027-06', inserted: 3, retired: 0 });
+    await pool.query("update calendar_rows set status = 'ready' where content->>'content_id' = 'J-02'");
+    await writeWorkbook(over, [{ name: 'Operational Calendar', rows: [dated, post('J-01', '2027-07-01', 'Thursday', 'New first.'), post('J-02', '2027-07-02', 'Friday', 'New second.'), post('J-03', '2027-07-03', 'Saturday', 'New third.')] }]);
+    expect(await loadWorkbook(pool, over, { keepStarted: true })).toMatchObject({ plan: '2027-07', inserted: 2, retired: 1, keptStarted: ['J-02'] });
+    expect((await between(pool, '2027-06-30', '2027-07-03')).map((r) => r.theme)).toEqual(['June.', 'New first.', 'Old second.', 'New third.']);
+    // Loading the same workbook again changes nothing more.
+    expect(await loadWorkbook(pool, over, { keepStarted: true })).toMatchObject({ inserted: 0, retired: 0, keptStarted: ['J-02'] });
     // A retired wording leaves the bank, and adding the same one again brings it back on purpose.
     const { addSlogan, listSlogans: bank } = await import('../src/slogans.js');
     const retiredOne = await addSlogan(pool, { item: 'Retire Me', headline: 'Old line.', source: 'strategy' });

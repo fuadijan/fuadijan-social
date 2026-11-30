@@ -86,6 +86,8 @@ function LoadedWorkbook({ name, result }: { name: string; result: ImportCalendar
           <>
             <strong>{fmtMonth(result.plan)}</strong>: {result.rows} row{result.rows === 1 ? '' : 's'} read ({result.from} – {result.to}); {result.inserted} day{result.inserted === 1 ? '' : 's'} added, {result.updated} updated
             {result.kept.length ? `, ${result.kept.length} left as they were (started): Day ${result.kept.join(', ')}` : ''}
+            {result.retired ? `; ${result.retired} earlier planned post${result.retired === 1 ? '' : 's'} on these dates replaced` : ''}
+            {result.keptStarted?.length ? `; ${result.keptStarted.length} already started and left as ${result.keptStarted.length === 1 ? 'it was' : 'they were'} (${result.keptStarted.join(', ')})` : ''}
             {result.protectedFields.length ? `; ${result.protectedFields.length} edited field${result.protectedFields.length === 1 ? '' : 's'} kept` : ''}.{' '}
           </>
         ) : null}

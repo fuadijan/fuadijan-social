@@ -408,7 +408,7 @@ export interface Strategy {
   };
 }
 
-export interface SeedPlanResponse { ok: true; plan: string | null; inserted: number; updated: number; protectedFields: { day_no: number; field: string }[]; kept: number[] }
+export interface SeedPlanResponse { ok: true; plan: string | null; inserted: number; updated: number; protectedFields: { day_no: number; field: string }[]; kept: number[]; retired?: number; keptStarted?: string[] }
 
 /** A month's workbook loaded from the browser: the seed's result plus what was read. */
 export interface ImportCalendarResponse extends SeedPlanResponse { rows: number; from: string | null; to: string | null; campaigns: number; products: number; benefits: number; unread: string[]; unreadSheets: string[]; reference: string[]; slogans: { loaded: number; items: number }; placeholders: string[] }

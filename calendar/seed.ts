@@ -3,7 +3,8 @@
  *
  * Reads sheet `Calendar` of the workbook (18 columns, 30 rows) into calendar_rows, keyed by (plan, day_no) where
  * the plan is the month of the workbook's first date: a new month's workbook is added beside the running one,
- * never over it. Idempotent within a plan: an existing row is updated field by field, but a field the owner has
+ * never over it. A workbook of dated posts does replace what an earlier month's workbook planned for the same
+ * dates: those posts are retired unless they have started. Idempotent within a plan: an existing row is updated field by field, but a field the owner has
  * edited (calendar_edits with a non-seed source) is never overwritten. Also loads the Slogans sheet(s). Prints the
  * Read Me sheet and every [bracketed] placeholder so the owner sees what he'll be asked.
  */
@@ -151,6 +152,10 @@ export interface SeedResult {
   protectedFields: { day_no: number; field: string }[];
   /** Days left as they were because they had started (a photo received, or no longer "planned"); keepStarted only. */
   kept: number[];
+  /** Posts an earlier month's workbook planned for these dates, not yet started, retired so they do not sit beside the new ones. */
+  retired: number;
+  /** PostIDs not added because an earlier month's post with that PostID, on these dates, has already started. */
+  keptStarted: string[];
 }
 
 export interface SeedOptions {
@@ -172,11 +177,39 @@ export async function seedRows(pool: pg.Pool, rows: SheetRow[], calendarStart: s
   if (rows.some((r) => r.campaign) && !(await campaignsTableExists(pool))) throw new Error('The database has no campaigns table yet: run the migrations first.');
   const offset = planOf(rows[0]!.date) === planOf(calendarStart) ? daysBetween(rows[0]!.date, calendarStart) : 0;
   const plan = planOf(offset ? addDays(rows[0]!.date, offset) : rows[0]!.date);
-  const result: SeedResult = { plan, inserted: 0, updated: 0, protectedFields: [], kept: [] };
+  const result: SeedResult = { plan, inserted: 0, updated: 0, protectedFields: [], kept: [], retired: 0, keptStarted: [] };
   await inTransaction(pool, async (c) => {
+    // A workbook of dated posts replaces what an earlier month's workbook planned for the same dates. Those posts are
+    // retired (kept in the database, gone from every screen, reminder and command) unless they have started; a started
+    // one stays, and the new post with its PostID is not added beside it.
+    const startedElsewhere = new Set<string>();
+    if (rows.every((r) => r.by_date)) {
+      const dates = rows.map((r) => (offset ? addDays(r.date, offset) : r.date)).sort();
+      const earlier = (await c.query<{ id: number; status: string; post_id: string | null; assets: string }>(
+        `select r.id, r.status, r.content->>'content_id' as post_id, (select count(*) from assets a where a.calendar_row_id = r.id) as assets
+           from calendar_rows r
+          where r.retired_at is null and r.custom is null and r.plan <> $1 and r.date between $2 and $3
+          order by r.date, r.day_no`,
+        [plan, dates[0], dates.at(-1)])).rows;
+      for (const old of earlier) {
+        if (old.status !== 'planned' || Number(old.assets) > 0) {
+          if (old.post_id?.trim()) startedElsewhere.add(old.post_id.trim());
+          continue;
+        }
+        await c.query("update calendar_rows set retired_at = now(), plan = 'retired-' || plan || '-' || id, updated_at = now() where id = $1", [old.id]);
+        await c.query("update questions set answered_at = now(), answer = '(closed: replaced by the new plan)', answered_via = 'system' where answered_at is null and row_id = $1", [old.id]);
+        await c.query("update jobs set status = 'failed', last_error = 'Closed: replaced by the new plan.', updated_at = now() where status in ('queued', 'running', 'waiting') and calendar_row_id = $1", [old.id]);
+        result.retired++;
+      }
+    }
     const onDate = new Map<string, number>();
     for (const sheetRow of rows) {
       const date = offset ? addDays(sheetRow.date, offset) : sheetRow.date;
+      const sheetPostId = (sheetRow.content as { content_id?: string } | null)?.content_id?.trim() || null;
+      if (sheetRow.by_date && sheetPostId && startedElsewhere.has(sheetPostId)) {
+        result.keptStarted.push(sheetPostId);
+        continue;
+      }
       // A sheet with only dates: the post with the same PostID, else the post already on that date (the nth of that
       // date) that no other PostID holds, else the next free day. So a second post on a date is added beside the first.
       let dayNo = sheetRow.day_no;
@@ -299,7 +332,7 @@ export async function loadWorkbook(pool: pg.Pool, source: WorkbookSource, opts: 
   await seedProducts(pool, products);
   await seedBenefits(pool, benefits);
   for (const s of reference) await storeReference(pool, { ...s, source: opts.sourceName ?? null });
-  const result: SeedResult = rows.length ? await seedRows(pool, rows, opts.calendarStart ?? rows[0]!.date, opts) : { plan: null, inserted: 0, updated: 0, protectedFields: [], kept: [] };
+  const result: SeedResult = rows.length ? await seedRows(pool, rows, opts.calendarStart ?? rows[0]!.date, opts) : { plan: null, inserted: 0, updated: 0, protectedFields: [], kept: [], retired: 0, keptStarted: [] };
   const loaded = await seedSlogans(pool, slogans);
   return { ...result, rows: rows.length, from: rows[0]?.date ?? null, to: rows[rows.length - 1]?.date ?? null, campaigns: campaigns.length, products: products.length, benefits: benefits.length, slogans: loaded, placeholders: placeholderReport(rows), unread, unreadSheets, reference: reference.map((s) => s.name), readMe, sheetRows: rows };
 }
