@@ -6,7 +6,7 @@
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import type { AppContext } from '../context.js';
-import { EDITABLE_FIELDS, allRows, cleanInvite, setInvite, currentPlan, editField, markPosted, plans, pushRow, recordEdit, rowByDay, rowTitle, rowsBetween, seriesLabel, skipRow, type CalendarRow, type EditableField } from '../calendar/rows.js';
+import { EDITABLE_FIELDS, allRows, cleanInvite, setInvite, currentPlan, editField, markPosted, plans, pushRow, recordEdit, removeRow, rowByDay, rowById, rowTitle, rowsBetween, seriesLabel, skipRow, type CalendarRow, type EditableField } from '../calendar/rows.js';
 import { receiveAsset } from '../pipeline/worker.js';
 import { redoRow } from '../pipeline/worker.js';
 import { getFile, putFile } from '../files.js';
@@ -304,6 +304,15 @@ export function registerApi(app: FastifyInstance, ctx: AppContext): void {
     if (!Number.isInteger(days) || !days || Math.abs(days) > 30) return reply.code(400).send({ ok: false, error: 'days must be a whole number' });
     const next = await pushRow(ctx.pool, row, days, 'owner-web');
     return { ok: true, date: next };
+  });
+
+  // By id, not day number: a post in an earlier month's plan can be taken off the calendar too.
+  app.post<{ Params: { id: string } }>('/api/posts/:id/remove', async (req, reply) => {
+    const id = Number(req.params.id);
+    const row = Number.isInteger(id) ? await rowById(ctx.pool, id) : null;
+    if (!row || row.plan.startsWith('retired-')) return reply.code(404).send({ ok: false, error: 'No such post' });
+    await removeRow(ctx.pool, row, 'owner-web');
+    return { ok: true };
   });
 
   // Cut 2: edit any text field (history kept in calendar_edits) and upload photos from the phone.

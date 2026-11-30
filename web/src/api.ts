@@ -83,6 +83,7 @@ export const patchPostText = (dayNo: number, field: PostTextField, value: string
 export const setDesignPhotos = (dayNo: number, photos: { assetId: number; name: string | null }[]) => post<RebuildResult>(`/api/rows/${dayNo}/photos`, { photos });
 export const markPosted = (dayNo: number) => post<{ ok: true }>(`/api/rows/${dayNo}/status`, { status: 'posted' });
 export const skipDay = (dayNo: number, mode: 'push-all' | 'just-this') => post<{ ok: true; date: string }>(`/api/rows/${dayNo}/skip`, { mode });
+export const removePost = (id: number) => post<{ ok: true }>(`/api/posts/${id}/remove`, {});
 export const pushDay = (dayNo: number, days: number) => post<{ ok: true; date: string }>(`/api/rows/${dayNo}/push`, { days });
 
 /** Cut 2: edit one text field of a row. An empty value clears it; `redo` also queues a rebuild of the copy and pack. */

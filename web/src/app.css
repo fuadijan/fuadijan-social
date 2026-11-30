@@ -110,6 +110,8 @@ a { color: var(--fj-primary); }
 .sa-tile--ready { border-left-color: var(--fj-primary); background: color-mix(in srgb, var(--fj-primary) 8%, var(--fj-surface)); }
 .sa-tile--posted { border-left-color: var(--fj-success); background: color-mix(in srgb, var(--fj-success) 10%, var(--fj-surface)); }
 .sa-tile--today { outline: 2px solid var(--fj-primary); outline-offset: 1px; }
+button.sa-tile--remove { font: inherit; text-align: left; cursor: pointer; border-style: dashed; border-left-style: solid; }
+button.sa-tile--remove:hover { border-color: var(--fj-danger, #b3261e); }
 .sa-tile-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
 .sa-tile-no { font-family: var(--fj-font-display); font-weight: 800; font-size: 0.95rem; }
 .sa-tile-slot { font-size: 0.7rem; color: var(--fj-text-muted); }

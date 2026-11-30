@@ -1,16 +1,28 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { getMonth } from '../api';
-import { Card, PageHeader } from '../components/fj';
+import { getMonth, removePost } from '../api';
+import { Button, Card, PageHeader } from '../components/fj';
 import { Empty, ErrorCard, Loading } from '../components/States';
 import { fmtDayMonth, fmtWeekRange, mondayOf, shotType, SLOT_ICON, SLOT_LABEL, subjectOf, weekdayShort } from '../format';
 import type { DayView } from '../types';
 import { useApi } from '../useApi';
 
-function Tile({ day, today }: { day: DayView; today: string }) {
+function Tile({ day, today, onRemove }: { day: DayView; today: string; onRemove?: (day: DayView) => void }) {
   const subject = day.dish ?? day.theme;
   const classes = ['sa-tile', `sa-tile--${day.status}`, day.date === today ? 'sa-tile--today' : ''].filter(Boolean).join(' ');
   const label = `Day ${day.dayNo}, ${fmtDayMonth(day.date)}, ${SLOT_LABEL[day.slot]}, ${subject ?? 'dish to choose'}, ${day.status}${day.openQuestions ? `, ${day.openQuestions} open question${day.openQuestions === 1 ? '' : 's'}` : ''}`;
+  if (onRemove) {
+    return (
+      <button type="button" className={`${classes} sa-tile--remove`} aria-label={`Remove ${label}`} onClick={() => onRemove(day)}>
+        <div className="sa-tile-top">
+          <span className="sa-tile-no fj-numeric">{day.dayNo}</span>
+          <span className="sa-tile-slot" aria-hidden="true">✕</span>
+        </div>
+        <span className="sa-tile-wd">{weekdayShort(day.date)} {Number(day.date.slice(8))}</span>
+        <span className={`sa-tile-text${subject ? '' : ' sa-tile-text--missing'}`}>{subject ?? 'dish to choose'}</span>
+      </button>
+    );
+  }
   return (
     <Link to={`/day/${day.dayNo}`} className={classes} aria-label={label}>
       <div className="sa-tile-top">
@@ -57,6 +69,26 @@ export function Month() {
   const plan = params.get('plan');
   const load = useCallback(() => getMonth(plan), [plan]);
   const { data, error, loading, reload } = useApi(load, `month:${plan ?? ''}`);
+  const [removing, setRemoving] = useState(false);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+
+  async function remove(day: DayView) {
+    const what = `${weekdayShort(day.date)} ${fmtDayMonth(day.date)}, ${day.dish ?? day.theme ?? 'no dish yet'}`;
+    if (!window.confirm(`Remove this post from the calendar?
+
+${what}
+
+It is hidden everywhere, not erased.`)) return;
+    try {
+      await removePost(day.id);
+      setNote({ text: `Removed: ${what}.` });
+      setRemoving(false);
+      await reload();
+    } catch (e) {
+      setNote({ text: e instanceof Error ? e.message : String(e), error: true });
+    }
+  }
+
   const subtitle = data?.days.length ? `${fmtDayMonth(data.days[0]!.date)} – ${fmtDayMonth(data.days[data.days.length - 1]!.date)} · ${data.days.length} days` : 'the whole calendar';
 
   return (
@@ -77,8 +109,13 @@ export function Month() {
       {data && data.days.length > 0 ? (
         <>
           <div className="sa-grid">
-            {data.days.map((d) => <Tile key={d.id} day={d} today={data.today} />)}
+            {data.days.map((d) => <Tile key={d.id} day={d} today={data.today} onRemove={removing ? (day) => void remove(day) : undefined} />)}
           </div>
+          <div className="sa-actions" style={{ marginTop: 8 }}>
+            <Button variant="ghost" size="sm" onClick={() => { setRemoving((v) => !v); setNote(null); }} aria-pressed={removing}>{removing ? 'Done removing' : 'Remove a post…'}</Button>
+            {removing ? <span className="sa-muted">Tap the post to take off the calendar.</span> : null}
+          </div>
+          {note ? <div className={`sa-result${note.error ? ' sa-result--error' : ''}`} role="status">{note.text}</div> : null}
           <div className="sa-legend" aria-hidden="true">
             <span><span className="sa-legend-dot" style={{ background: 'var(--fj-border-strong)' }} />Planned</span>
             <span><span className="sa-legend-dot" style={{ background: 'var(--fj-accent)' }} />Photo needed</span>

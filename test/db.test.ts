@@ -10,7 +10,7 @@ import '../src/config.js';
 import { createDatabaseIfMissing, createPool } from '../src/db/pool.js';
 import { migrate } from '../src/db/migrate.js';
 import { readWorkbook, seedRows, WORKBOOK_PATH } from '../calendar/seed.js';
-import { allRows, editField, markPosted, pushRow, rowByDay, rowById, skipRow } from '../src/calendar/rows.js';
+import { allRows, editField, markPosted, pushRow, removeRow, rowByDay, rowById, rowsOnDate, skipRow } from '../src/calendar/rows.js';
 import { FixtureClaude } from '../src/brain/client.js';
 import type { AppContext } from '../src/context.js';
 import { FileMenuSource } from '../src/menu/index.js';
@@ -525,6 +525,21 @@ describe.skipIf(!safe || !haveWorkbook)('database', () => {
     expect(rows).toHaveLength(strategyWordings(loadStrategy()).length);
     expect(rows.find((r) => r.item_key === 'karahi night' && r.headline === 'Karahi\nNight')?.line).toMatch(/Every Wednesday/);
     expect(rows.filter((r) => r.item_key === 'all')).toHaveLength(4);
+  });
+
+  it('takes one post off the calendar without erasing it', async () => {
+    const { rows: [made] } = await pool.query<{ id: number }>(
+      "insert into calendar_rows (plan, day_no, date, slot, type, dish, template, status) values ('2098-01', 1, '2098-01-06', 'feed', 'hero-dish', 'Ghee Paratha', 'from-the-karahi', 'posted') returning id");
+    await pool.query("insert into jobs (calendar_row_id, stage, status) values ($1, 'resolve', 'queued')", [made!.id]);
+    await removeRow(pool, (await rowById(pool, made!.id))!, 'owner-web');
+    expect(await rowsOnDate(pool, '2098-01-06')).toEqual([]);
+    expect(await rowByDay(pool, 1, '2098-01')).toBeNull();
+    expect((await rowById(pool, made!.id))!.plan).toBe(`retired-2098-01-${made!.id}`);
+    expect((await pool.query('select status from jobs where calendar_row_id = $1', [made!.id])).rows[0].status).toBe('failed');
+    // A second removal changes nothing.
+    await removeRow(pool, (await rowById(pool, made!.id))!, 'owner-web');
+    expect((await rowById(pool, made!.id))!.plan).toBe(`retired-2098-01-${made!.id}`);
+    expect((await pool.query("select count(*) n from calendar_edits where row_id = $1 and field = 'retired'", [made!.id])).rows[0].n).toBe('1');
   });
 
   it('stops promising a pack once the newest job has failed, and promises it again when a new one starts', async () => {

@@ -265,6 +265,18 @@ export async function skipRow(db: Db, row: CalendarRow, mode: 'push-all' | 'just
   return candidate;
 }
 
+/**
+ * Take one post off the calendar. It is retired, not erased: the row, its photos and its pack stay in the database,
+ * but it is gone from every screen, reminder and command, and its open questions and waiting jobs are closed.
+ */
+export async function removeRow(db: Db, row: CalendarRow, source: EditSource): Promise<void> {
+  const done = await db.query("update calendar_rows set retired_at = now(), plan = 'retired-' || plan || '-' || id, updated_at = now() where id = $1 and retired_at is null", [row.id]);
+  if (!done.rowCount) return;
+  await db.query("update questions set answered_at = now(), answer = '(closed: post removed from the calendar)', answered_via = 'system' where answered_at is null and row_id = $1", [row.id]);
+  await db.query("update jobs set status = 'failed', last_error = 'Closed: post removed from the calendar.', updated_at = now() where status in ('queued', 'running', 'waiting') and calendar_row_id = $1", [row.id]);
+  await recordEdit(db, row.id, 'retired', null, 'removed from the calendar', source);
+}
+
 /** The [bracketed] placeholders in a row's publishable fields, in order. */
 export function placeholders(row: Pick<CalendarRow, 'dish' | 'caption' | 'cta' | 'hashtags' | 'on_screen_text' | 'creative_instructions' | 'story_ideas' | 'caption_hint'>): string[] {
   const out: string[] = [];
