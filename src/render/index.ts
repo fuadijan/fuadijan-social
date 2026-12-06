@@ -7,7 +7,8 @@ import type { z } from 'zod';
 import type { DesignSpec } from '../brain/schemas.js';
 import { loadBrand, type Brand } from './brand.js';
 import { themedBrand, type FjTheme } from './theme.js';
-import { composeLayoutA, composeLayoutB, composeTextOnly, shiftPhotoUp, type Cutout } from './compose.js';
+import { centreCrop, composeLayoutA, composeLayoutB, composeTextOnly, shiftPhoto, type Cutout } from './compose.js';
+import { photoPosition } from '../calendar/rows.js';
 import { composeFlat, composeInvite, composePoster } from './compose-styles.js';
 import { templateEntry, templateKeyFor, type TemplateKey } from './registry.js';
 import { PairData, composePair, pairLayer } from './pair.js';
@@ -89,6 +90,8 @@ export interface LookDetails {
   side?: 'left' | 'right'; accent?: 'none' | 'gold' | 'orange'; lead?: string;
   /** Move the photo up by this percentage of its height (10, 20 or 30), so a low dish clears the words. */
   photoUp?: number;
+  photoX?: number;
+  photoY?: number;
 }
 
 /** The owner's text side and lead-in as design fields; they win over the art director and the critic. */
@@ -135,11 +138,13 @@ export interface RenderOutput { format: 'feed' | 'story' | 'carousel' | 'reel-co
 export async function renderPost(raw: RenderInput, kit: Brand = loadBrand()): Promise<RenderOutput[]> {
   const baseBrand = themedBrand(kit, raw.theme);
   const looked = withLook(raw);
-  const up = (looked.invite?.photoUp ?? 0) / 100;
-  const input = up > 0 ? {
+  // A photo the owner dragged: cut to the canvas's shape around its centre (as the sketch shows it), then moved.
+  const at = photoPosition(looked.invite);
+  const moved = async (img: Buffer, [w, h]: readonly [number, number]) => shiftPhoto(await centreCrop(img, w, h), at.x, at.y, baseBrand.colors.night);
+  const input = at.x || at.y ? {
     ...looked,
-    photo: looked.photo ? await shiftPhotoUp(looked.photo, up, baseBrand.colors.night) : null,
-    storyPhoto: looked.storyPhoto ? await shiftPhotoUp(looked.storyPhoto, up, baseBrand.colors.night) : looked.storyPhoto,
+    photo: looked.photo ? await moved(looked.photo, baseBrand.canvas.feed) : null,
+    storyPhoto: looked.storyPhoto ? await moved(looked.storyPhoto, baseBrand.canvas.story) : looked.storyPhoto,
   } : looked;
   const key = templateKeyFor(input.sheetTemplate);
   const entry = templateEntry(input.sheetTemplate);

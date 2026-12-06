@@ -363,6 +363,12 @@ button.sa-tile--remove:hover { border-color: var(--fj-danger, #b3261e); }
 }
 .sa-sketch--post { aspect-ratio: 4 / 5; }
 .sa-sketch--reel { aspect-ratio: 9 / 16; max-height: 560px; }
+.sa-sketch-img { position: absolute; inset: 0; background: center / cover no-repeat; will-change: transform; pointer-events: none; }
+.sa-sketch--movable { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.sa-sketch--movable:active { cursor: grabbing; }
+.sa-sketch--movable:focus-visible { outline: 2px solid var(--fj-primary); outline-offset: 2px; }
+.sa-sketch-drag { position: absolute; top: 34px; right: 10px; font-size: 0.62rem; padding: 3px 8px; border-radius: 9999px; background: rgba(15, 13, 11, 0.75); color: #F3EBDD; pointer-events: none; }
+.sa-photo-pos { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sa-sketch-photo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(243, 235, 221, 0.5); font-size: var(--fj-text-sm); }
 .sa-sketch-logo { position: absolute; top: 10px; left: 12px; font-size: 0.6rem; letter-spacing: 0.2em; color: rgba(243, 235, 221, 0.85); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .sa-sketch-text { position: relative; padding: 40px 14px 12px; display: grid; gap: 4px; background: linear-gradient(to top, rgba(15, 13, 11, 0.92) 55%, rgba(15, 13, 11, 0)); }

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Button } from './fj';
 import type { InviteDetails, PostWording, StyleKey, Wording, WordingLibrary } from '../types';
 
@@ -244,7 +244,29 @@ const SIDE_LOOKS: (StyleKey | 'auto')[] = ['auto', 'band', 'invite', 'countdown'
 const LEAD_LOOKS: (StyleKey | 'auto')[] = ['auto', 'band', 'invite', 'countdown', 'ribbon', 'deal', 'arch', 'jaali', 'menu', 'weekly', 'stars', 'visit'];
 /** The looks that show the whole photo, so it can be moved up (poster and flat use the cut-out plate). */
 const PHOTO_LOOKS: (StyleKey | 'auto')[] = ['auto', 'band', 'split', 'invite', 'arch', 'countdown', 'ribbon', 'jaali', 'deal', 'menu', 'weekly', 'stars', 'visit', 'pillars'];
-const UP_NAMES: Record<number, string> = { 10: 'a little', 20: 'up', 30: 'a lot' };
+/** How far the photo may be dragged each way, as a share of its size (the design allows the same). */
+const PHOTO_MOVE_MAX = 0.4;
+const fitMove = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(-PHOTO_MOVE_MAX, Math.min(PHOTO_MOVE_MAX, v)) * 100) / 100 : 0) || 0;
+
+/** Where the photo sits: dragged, or one of the old "move it up" choices (10, 20, 30), or as it is. */
+export function lookPosition(i: Pick<InviteDetails, 'photoX' | 'photoY' | 'photoUp'> | null | undefined): { x: number; y: number } {
+  const up = Number(i?.photoUp);
+  const y = typeof i?.photoY === 'number' ? i.photoY : [10, 20, 30].includes(up) ? -up / 100 : 0;
+  return { x: fitMove(typeof i?.photoX === 'number' ? i.photoX : 0), y: fitMove(y) };
+}
+
+/** The look's details with the photo at `at` (the old "move it up" choice is replaced). */
+export function withPosition(i: InviteDetails, at: { x: number; y: number }): InviteDetails {
+  const x = fitMove(at.x);
+  const y = fitMove(at.y);
+  return { ...i, photoX: x || undefined, photoY: y || undefined, photoUp: undefined };
+}
+
+/** "moved up 12%, left 5%", or "as it is". */
+export function positionWords(at: { x: number; y: number }): string {
+  const bits = [at.y ? `${at.y < 0 ? 'up' : 'down'} ${Math.round(Math.abs(at.y) * 100)}%` : '', at.x ? `${at.x < 0 ? 'left' : 'right'} ${Math.round(Math.abs(at.x) * 100)}%` : ''].filter(Boolean);
+  return bits.length ? `moved ${bits.join(', ')}` : 'as it is';
+}
 /** The weekly night's days, 0 = Monday, as the design numbers them. */
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -298,7 +320,11 @@ export function detailsOut(look: Look): InviteDetails | null {
     out.accent = i.accent;
     if (i.accent !== 'none' && i.lead?.trim()) out.lead = i.lead.trim();
   }
-  if (i.photoUp && PHOTO_LOOKS.includes(s)) out.photoUp = i.photoUp;
+  if (PHOTO_LOOKS.includes(s)) {
+    const at = lookPosition(i);
+    if (at.x) out.photoX = at.x;
+    if (at.y) out.photoY = at.y;
+  }
   return out.date || out.time || out.message || Object.keys(out).length > 3 ? out : null;
 }
 
@@ -308,7 +334,8 @@ export function lookSummary(look: Look, name: string | undefined, postDate?: str
   const bits = [name ?? 'The art director’s choice', ...lookDetails(look, postDate)];
   if (i.side && SIDE_LOOKS.includes(look.style)) bits.push(`text on the ${i.side}`);
   if (i.accent && LEAD_LOOKS.includes(look.style)) bits.push(i.accent === 'none' ? 'no italic line' : `${i.accent} italic line${i.lead?.trim() ? ` “${i.lead.trim()}”` : ''}`);
-  if (i.photoUp && PHOTO_LOOKS.includes(look.style)) bits.push(`photo moved up ${UP_NAMES[i.photoUp] === 'up' ? '' : UP_NAMES[i.photoUp]}`.trim());
+  const at = lookPosition(i);
+  if ((at.x || at.y) && PHOTO_LOOKS.includes(look.style)) bits.push(`photo ${positionWords(at)}`);
   return bits.join(' · ');
 }
 
@@ -362,7 +389,7 @@ function LookCard({ option, on, onPick }: { option: StyleOption | null; on: bool
  * orange.
  */
 export function LookStep({ n, styles, value, onChange, postDate, title }: { n: number | string; styles: StyleOption[]; value: Look; onChange: (v: Look) => void; postDate?: string | null; title?: string }) {
-  const ids = { d: useId(), t: useId(), m: useId(), p: useId(), day: useId(), r: useId(), side: useId(), acc: useId(), lead: useId(), up: useId() };
+  const ids = { d: useId(), t: useId(), m: useId(), p: useId(), day: useId(), r: useId(), side: useId(), acc: useId(), lead: useId() };
   const inv = value.invite;
   const setInvite = (patch: Partial<InviteDetails>) => onChange({ ...value, invite: { ...inv, ...patch } });
   // Each look's words mean something different, so they start empty when the look changes.
@@ -576,14 +603,12 @@ export function LookStep({ n, styles, value, onChange, postDate, title }: { n: n
       ) : null}
       {PHOTO_LOOKS.includes(value.style) ? (
         <div style={{ marginTop: 10 }}>
-          <label className="sa-eyebrow" htmlFor={ids.up}>Photo position</label>
-          <select id={ids.up} className="sa-input sa-select" value={String(inv.photoUp ?? 0)} onChange={(e) => setInvite({ photoUp: Number(e.target.value) || undefined })}>
-            <option value="0">As it is</option>
-            <option value="10">Move it up a little</option>
-            <option value="20">Move it up</option>
-            <option value="30">Move it up a lot</option>
-          </select>
-          <div className="sa-note">When the food sits low in the photo and the words cover it: the top of the photo is trimmed and the food moves up, with the dark ground filling in under the words. Check it with the preview.</div>
+          <div className="sa-eyebrow">Photo position</div>
+          <div className="sa-photo-pos">
+            <span className="sa-part-words">Photo {positionWords(lookPosition(inv))}</span>
+            <Button variant="ghost" size="sm" disabled={!lookPosition(inv).x && !lookPosition(inv).y} onClick={() => onChange({ ...value, invite: withPosition(inv, { x: 0, y: 0 }) })}>Reset position</Button>
+          </div>
+          <div className="sa-note">Press on the photo in the sketch and drag it with your mouse or finger to where you want it (or click it and use the arrow keys). The side it leaves fills with the dark ground. Preview on the photo, on the last step, shows the finished design.</div>
         </div>
       ) : null}
     </div>
@@ -596,7 +621,35 @@ const shown = (v: PartValue | undefined, agentText: string) => (v?.pick === 'age
  * A drawing of the design with every part numbered where it goes, and what is posted with it underneath. It is a
  * sketch: the real preview, drawn on the photo, is a button away.
  */
-export function Sketch({ kind, parts, values, active, photoUrl, footer, look, lookName, postDate }: { kind: BuildKind; parts: PartKey[]; values: PartValues; active: PartKey | null; photoUrl: string | null; footer: string; look?: Look | null; lookName?: string; postDate?: string | null }) {
+export function Sketch({ kind, parts, values, active, photoUrl, footer, look, lookName, postDate, onPhotoMove }: { kind: BuildKind; parts: PartKey[]; values: PartValues; active: PartKey | null; photoUrl: string | null; footer: string; look?: Look | null; lookName?: string; postDate?: string | null; onPhotoMove?: (at: { x: number; y: number }) => void }) {
+  // The photo where the owner put it; on the Look step it can be dragged (mouse, finger or pen) or nudged with the arrows.
+  const at = look && PHOTO_LOOKS.includes(look.style) ? lookPosition(look.invite) : { x: 0, y: 0 };
+  const movable = Boolean(onPhotoMove && photoUrl && look && PHOTO_LOOKS.includes(look.style));
+  const drag = useRef<{ id: number; sx: number; sy: number; x: number; y: number; w: number; h: number } | null>(null);
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (!movable || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    drag.current = null;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the drag still follows moves over the sketch */ }
+    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: at.x, y: at.y, w: r.width || 1, h: r.height || 1 };
+    e.preventDefault();
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    e.preventDefault();
+    onPhotoMove!({ x: fitMove(d.x + (e.clientX - d.sx) / d.w), y: fitMove(d.y + (e.clientY - d.sy) / d.h) });
+  };
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id === e.pointerId) drag.current = null;
+  };
+  const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 0.05 : 0.01;
+    const by = { ArrowUp: [0, -step], ArrowDown: [0, step], ArrowLeft: [-step, 0], ArrowRight: [step, 0] }[e.key];
+    if (!movable || !by) return;
+    e.preventDefault();
+    onPhotoMove!({ x: fitMove(at.x + by[0]!), y: fitMove(at.y + by[1]!) });
+  };
   const num = (k: PartKey) => parts.indexOf(k) + 1;
   const pin = (k: PartKey) => <span className="sa-pin sa-pin--on-photo" aria-hidden="true">{num(k)}</span>;
   const cls = (k: PartKey) => `sa-sketch-part${active === k ? ' sa-sketch-part--active' : ''}`;
@@ -609,8 +662,15 @@ export function Sketch({ kind, parts, values, active, photoUrl, footer, look, lo
   const details = look ? lookDetails(look, postDate) : [];
   return (
     <figure className="sa-sketch-wrap" aria-label="Sketch of the design, with each part numbered">
-      <div className={`sa-sketch sa-sketch--${kind}`} style={photoUrl ? { backgroundImage: `url(${photoUrl})` } : undefined}>
+      <div
+        className={`sa-sketch sa-sketch--${kind}${movable ? ' sa-sketch--movable' : ''}`}
+        onPointerDown={movable ? down : undefined} onPointerMove={movable ? move : undefined} onPointerUp={movable ? up : undefined} onPointerCancel={movable ? up : undefined}
+        onKeyDown={movable ? key : undefined} tabIndex={movable ? 0 : undefined}
+        aria-label={movable ? `Photo ${positionWords(at)}. Drag the photo to move it, or use the arrow keys.` : undefined}
+      >
+        {photoUrl ? <div className="sa-sketch-img" aria-hidden="true" style={{ backgroundImage: `url(${photoUrl})`, transform: at.x || at.y ? `translate(${at.x * 100}%, ${at.y * 100}%)` : undefined }} /> : null}
         {!photoUrl ? <span className="sa-sketch-photo">Your photo</span> : null}
+        {movable ? <span className="sa-sketch-drag" aria-hidden="true">✥ Drag the photo</span> : null}
         <span className="sa-sketch-logo">FUADIJAN</span>
         {lookName ? <span className="sa-sketch-look">Look: {lookName}</span> : null}
         {kind === 'reel' && parts.includes('onscreen') ? (

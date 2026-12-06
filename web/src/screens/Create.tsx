@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { createCustom, fileUrl, getCreateOptions, getWordings, previewDesign, uploadToDay } from '../api';
 import { Button, buttonClass, Card, PageHeader } from '../components/fj';
-import { EMPTY_DETAILS, LookStep, PARTS, PartStep, PartsSummary, PreviewImages, Sketch, choicesFor, detailsOut, lookSummary, partDef, photoForPreview, startValue, type BuildKind, type PartDef, type PartKey, type PartValue, type PartValues } from '../components/PostBuilder';
+import { EMPTY_DETAILS, LookStep, PARTS, PartStep, PartsSummary, PreviewImages, Sketch, choicesFor, detailsOut, lookSummary, partDef, photoForPreview, startValue, withPosition, type BuildKind, type PartDef, type PartKey, type PartValue, type PartValues } from '../components/PostBuilder';
 import { ErrorCard, Loading } from '../components/States';
 import { fmtDate } from '../format';
 import type { CreateOptions, CustomFormat, InviteDetails, PreviewResponse, StyleKey, WordingInput } from '../types';
@@ -233,7 +233,8 @@ export function Create() {
 
   const last = step === STEPS.length - 1;
   const toggle = (f: CustomFormat) => setFormats(formats.includes(f) ? formats.filter((x) => x !== f) : [...formats, f]);
-  const sketch = <Sketch kind={kind} parts={parts} values={allValues} active={active} photoUrl={photoUrl} footer={footer} look={{ style, invite }} lookName={style === 'auto' ? undefined : styleName} postDate={theDate} />;
+  const sketch = <Sketch kind={kind} parts={parts} values={allValues} active={active} photoUrl={photoUrl} footer={footer} look={{ style, invite }} lookName={style === 'auto' ? undefined : styleName} postDate={theDate}
+    onPhotoMove={step === lookStep ? (at) => { setInvite((i) => withPosition(i, at)); setPreview(null); } : undefined} />;
   return (
     <>
       <PageHeader title="New design" subtitle="Step by step: each part of the post is numbered on the sketch, so you see what you will get before it is made" />

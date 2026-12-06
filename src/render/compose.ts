@@ -80,17 +80,58 @@ export async function composeLayoutB(brand: Brand, w: number, h: number, jpeg: B
  * fade, so a dish near the bottom edge of the photo can sit above the words at the bottom of the design.
  */
 export async function shiftPhotoUp(jpeg: Buffer, frac: number, fill: string): Promise<Buffer> {
+  return shiftPhoto(jpeg, 0, -Math.max(0, frac), fill);
+}
+
+/** A fade from clear to `fill` toward one edge of a w x h strip. */
+function edgeFade(w: number, h: number, toward: 'top' | 'bottom' | 'left' | 'right', fill: string): Buffer {
+  const [x1, y1, x2, y2] = { bottom: [0, 0, 0, 1], top: [0, 1, 0, 0], right: [0, 0, 1, 0], left: [1, 0, 0, 0] }[toward];
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="f" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="${fill}" stop-opacity="0"/><stop offset="1" stop-color="${fill}" stop-opacity="1"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#f)"/></svg>`);
+}
+
+/**
+ * The photo moved where the owner dragged it, in the same frame: `dx` and `dy` are shares of its width and height
+ * (right and down are positive, at most 0.4 each way). The side it leaves fills with `fill`, the photo fading into it.
+ */
+export async function shiftPhoto(jpeg: Buffer, dx: number, dy: number, fill: string): Promise<Buffer> {
   const meta = await sharp(jpeg).metadata();
   const w = meta.width ?? 0;
   const h = meta.height ?? 0;
-  const cut = Math.round(h * Math.min(0.4, Math.max(0, frac)));
-  if (!w || !h || cut < 1) return jpeg;
-  const keptH = h - cut;
-  const fadeH = Math.min(keptH, Math.round(h * 0.12));
-  const fade = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${fadeH}"><defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${fill}" stop-opacity="0"/><stop offset="1" stop-color="${fill}" stop-opacity="1"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#f)"/></svg>`);
+  const cy = Math.round(h * Math.min(0.4, Math.max(-0.4, dy)));
+  const cx = Math.round(w * Math.min(0.4, Math.max(-0.4, dx)));
+  if (!w || !h || (Math.abs(cx) < 1 && Math.abs(cy) < 1)) return jpeg;
   const { r, g, b } = hexToRgb(fill);
-  const kept = await sharp(jpeg).extract({ left: 0, top: cut, width: w, height: keptH }).composite([{ input: fade, left: 0, top: keptH - fadeH }]).toBuffer();
-  return sharp(kept).extend({ bottom: cut, background: { r, g, b } }).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+  const background = { r, g, b };
+  let img = jpeg;
+  if (Math.abs(cy) >= 1) {
+    const cut = Math.abs(cy);
+    const keptH = h - cut;
+    const fadeH = Math.min(keptH, Math.round(h * 0.12));
+    // Up: the top is trimmed and the ground fills in at the bottom. Down: the other way round.
+    const kept = await sharp(img).extract({ left: 0, top: cy < 0 ? cut : 0, width: w, height: keptH })
+      .composite([{ input: edgeFade(w, fadeH, cy < 0 ? 'bottom' : 'top', fill), left: 0, top: cy < 0 ? keptH - fadeH : 0 }]).png().toBuffer();
+    img = await sharp(kept).extend(cy < 0 ? { bottom: cut, background } : { top: cut, background }).png().toBuffer();
+  }
+  if (Math.abs(cx) >= 1) {
+    const cut = Math.abs(cx);
+    const keptW = w - cut;
+    const fadeW = Math.min(keptW, Math.round(w * 0.12));
+    const kept = await sharp(img).extract({ left: cx < 0 ? cut : 0, top: 0, width: keptW, height: h })
+      .composite([{ input: edgeFade(fadeW, h, cx < 0 ? 'right' : 'left', fill), left: cx < 0 ? keptW - fadeW : 0, top: 0 }]).png().toBuffer();
+    img = await sharp(kept).extend(cx < 0 ? { right: cut, background } : { left: cut, background }).png().toBuffer();
+  }
+  return sharp(img).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+}
+
+/** The photo cut to the canvas's shape around its centre, so a dragged position lands where the sketch showed it. */
+export async function centreCrop(jpeg: Buffer, w: number, h: number): Promise<Buffer> {
+  const meta = await sharp(jpeg).metadata();
+  const pw = meta.width ?? 0;
+  const ph = meta.height ?? 0;
+  if (!pw || !ph || Math.abs(pw / ph - w / h) < 0.01) return jpeg;
+  const cw = pw / ph > w / h ? Math.round((ph * w) / h) : pw;
+  const chh = pw / ph > w / h ? ph : Math.round((pw * h) / w);
+  return sharp(jpeg).extract({ left: Math.round((pw - cw) / 2), top: Math.round((ph - chh) / 2), width: cw, height: chh }).jpeg({ quality: 95 }).toBuffer();
 }
 
 /** No photo: the text layer over Night. */

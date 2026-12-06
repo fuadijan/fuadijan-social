@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { fileUrl, getCreateOptions, getWordings, previewDesign, remakeDesign, savePostParts, switchPostKind } from '../api';
 import { Button, Card } from './fj';
-import { EMPTY_DETAILS, LookStep, PARTS, PartStep, PartsSummary, PreviewImages, Sketch, choicesFor, detailsOut, lookSummary, partDef, startValue, type BuildKind, type Look, type PartChoice, type PartKey, type PartValue, type PartValues } from './PostBuilder';
+import { EMPTY_DETAILS, LookStep, PARTS, PartStep, PartsSummary, PreviewImages, Sketch, choicesFor, detailsOut, lookSummary, partDef, startValue, withPosition, type BuildKind, type Look, type PartChoice, type PartKey, type PartValue, type PartValues } from './PostBuilder';
 import type { DayResponse, PostPartField, PreviewResponse } from '../types';
 import { useApi } from '../useApi';
 
@@ -243,7 +243,8 @@ export function DayBuilder({ d, reload, onRebuild }: { d: DayResponse; reload: (
   }
 
   const saveLabel = busy === 'save' ? 'Saving…' : !changes.length ? 'Make the design again' : d.pack ? 'Save and make the design again' : 'Save';
-  const sketch = <Sketch kind={kind} parts={parts} values={allValues} active={active} photoUrl={photoUrl} footer={footer} look={look} lookName={styleName} postDate={d.date} />;
+  const sketch = <Sketch kind={kind} parts={parts} values={allValues} active={active} photoUrl={photoUrl} footer={footer} look={look} lookName={styleName} postDate={d.date}
+    onPhotoMove={step === lookStep ? (at) => { setLook((l) => ({ ...l, invite: withPosition(l.invite, at) })); setPreview(null); setResult(null); } : undefined} />;
   return (
     <Card title={kind === 'reel' ? 'The reel, part by part' : 'The post, part by part'} id="build">
       {d.slot === 'reel' || d.slot === 'feed' ? <KindSwitch key={d.slot} d={d} reload={reload} onRebuild={onRebuild} /> : null}

@@ -253,7 +253,10 @@ export interface InviteDetails {
   rating?: string; quotes?: { text: string; who: string }[];
   points?: string[];
   side?: 'left' | 'right'; accent?: 'none' | 'gold' | 'orange'; lead?: string;
-  /** The photo moved up by 10, 20 or 30 % of its height, for a dish low in the photo. */
+  /** Where the owner dragged the photo, as a share of its width (right +) and height (down +), -0.4 to 0.4. */
+  photoX?: number;
+  photoY?: number;
+  /** Before dragging: the photo moved up by 10, 20 or 30 % of its height (read as photoY -0.1, -0.2, -0.3). */
   photoUp?: number;
 }
 

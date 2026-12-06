@@ -104,8 +104,12 @@ describe('the Create flow', () => {
     // The words for the italic line only count with a colour; an unknown side or colour is dropped.
     expect(cleanInvite({ accent: 'none', lead: 'Fresh from' })).toEqual({ date: null, time: '', message: '', accent: 'none' });
     expect(cleanInvite({ side: 'middle', accent: 'purple', lead: 'x' })).toBeNull();
-    expect(cleanInvite({ photoUp: 20 })).toEqual({ date: null, time: '', message: '', photoUp: 20 });
+    // The old "move it up" choice reads as a drag up; a drag is kept to 0.4 each way.
+    expect(cleanInvite({ photoUp: 20 })).toEqual({ date: null, time: '', message: '', photoY: -0.2 });
     expect(cleanInvite({ photoUp: 55 })).toBeNull();
+    expect(cleanInvite({ photoX: 0.123, photoY: 0.9 })).toEqual({ date: null, time: '', message: '', photoX: 0.12, photoY: 0.4 });
+    expect(cleanInvite({ photoX: 'left', photoY: 0, photoUp: 10 })).toBeNull();
+    expect(cleanInvite({ photoY: -0.05, photoUp: 30 })).toEqual({ date: null, time: '', message: '', photoY: -0.05 });
   });
 
   it("keeps the weekly night's day, the review wall's rating and quotes and the promise's statements, clamped", async () => {

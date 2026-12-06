@@ -54,8 +54,26 @@ export interface InviteDetails {
   rating?: string; quotes?: { text: string; who: string }[];
   points?: string[];
   side?: 'left' | 'right'; accent?: 'none' | 'gold' | 'orange'; lead?: string;
-  /** The photo moved up by 10, 20 or 30 % of its height, for a dish low in the photo. */
+  /**
+   * Where the owner dragged the photo: how far it moved, as a share of the picture's width (photoX, right is positive)
+   * and height (photoY, down is positive), each from -0.4 to 0.4.
+   */
+  photoX?: number;
+  photoY?: number;
+  /** Before dragging: the photo moved up by 10, 20 or 30 % of its height. Read as photoY -0.1, -0.2 or -0.3. */
   photoUp?: number;
+}
+
+/** How far the photo may be dragged each way, as a share of its size. */
+export const PHOTO_MOVE_MAX = 0.4;
+
+/** The photo's position from the look's details: dragged, or one of the old "move it up" choices, or none. */
+export function photoPosition(i: { photoX?: unknown; photoY?: unknown; photoUp?: unknown } | null | undefined): { x: number; y: number } {
+  const n = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN);
+  const fit = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(-PHOTO_MOVE_MAX, Math.min(PHOTO_MOVE_MAX, v)) * 100) / 100 : 0);
+  const up = Number(i?.photoUp);
+  const y = Number.isFinite(n(i?.photoY)) ? n(i?.photoY) : [10, 20, 30].includes(up) ? -up / 100 : 0;
+  return { x: fit(n(i?.photoX)) || 0, y: fit(y) || 0 };
 }
 
 /**
@@ -84,8 +102,9 @@ export function cleanInvite(v: unknown, look?: string): InviteDetails | null {
   if (points.length) out.points = points;
   if (o.side === 'left' || o.side === 'right') out.side = o.side;
   if (o.accent === 'none' || o.accent === 'gold' || o.accent === 'orange') out.accent = o.accent;
-  const up = Number(o.photoUp);
-  if ([10, 20, 30].includes(up)) out.photoUp = up;
+  const at = photoPosition(o);
+  if (at.x) out.photoX = at.x;
+  if (at.y) out.photoY = at.y;
   const lead = s(o.lead, 30);
   if (lead && out.accent && out.accent !== 'none') out.lead = lead;
   return out.date || out.time || out.message || Object.keys(out).length > 3 ? out : null;

@@ -326,6 +326,24 @@ describe('the occasion looks', () => {
     expect(await lum(out[0]!.png, 400, 40, 20)).toBeLessThan(30);
   });
 
+  it('moves the photo where the owner dragged it: down and right, Night fills the top and left', async () => {
+    const { shiftPhoto, centreCrop } = await import('../src/render/compose.js');
+    const moved = await shiftPhoto(karahi, 0.25, 0.2, brand.colors.night);
+    const [a, b] = [await sharp(karahi).metadata(), await sharp(moved).metadata()];
+    expect([b.width, b.height]).toEqual([a.width, a.height]);
+    expect(await lum(moved, 20, 20, 10)).toBeLessThan(25);
+    // What was at the top-left of the photo is now 25% across and 20% down.
+    const patch = async (img: Buffer, left: number, top: number) => sharp(img).extract({ left, top, width: 40, height: 40 }).greyscale().raw().toBuffer();
+    const [want, got] = [await patch(karahi, 300, 300), await patch(moved, 300 + Math.round(a.width! * 0.25), 300 + Math.round(a.height! * 0.2))];
+    expect(want.reduce((t, v, i) => t + Math.abs(v - got[i]!), 0) / want.length).toBeLessThan(12);
+    // No move leaves the photo untouched; the centre crop gives the canvas's shape.
+    expect(await shiftPhoto(karahi, 0, 0, brand.colors.night)).toBe(karahi);
+    const square = await sharp(await centreCrop(karahi, 1080, 1080)).metadata();
+    expect(Math.abs(square.width! - square.height!)).toBeLessThanOrEqual(1);
+    const out = await renderPost({ ...base, design: { style: 'band', layout: 'B' }, invite: { photoX: -0.1, photoY: 0.15 } }, brand);
+    expect(out.map((o) => o.format)).toEqual(['feed', 'story']);
+  });
+
   it('moves the photo up for a dish low in the frame: the top is trimmed, Night fills in at the bottom', async () => {
     const { shiftPhotoUp } = await import('../src/render/compose.js');
     const up = await shiftPhotoUp(karahi, 0.2, brand.colors.night);
