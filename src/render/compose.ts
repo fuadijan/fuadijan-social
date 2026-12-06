@@ -123,6 +123,26 @@ export async function shiftPhoto(jpeg: Buffer, dx: number, dy: number, fill: str
   return sharp(img).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
 }
 
+/**
+ * The photo zoomed in `zoom` times and moved by `dx`, `dy` (shares of its size, at most (zoom - 1) / 2 each way), cut
+ * back to its own size: what the owner framed on the sketch. It always covers the frame.
+ */
+export async function zoomPhoto(jpeg: Buffer, zoom: number, dx: number, dy: number): Promise<Buffer> {
+  const meta = await sharp(jpeg).metadata();
+  const w = meta.width ?? 0;
+  const h = meta.height ?? 0;
+  const z = Math.min(3, Math.max(1, zoom));
+  if (!w || !h || z <= 1.001) return jpeg;
+  const lim = (z - 1) / 2;
+  const x = Math.max(-lim, Math.min(lim, dx));
+  const y = Math.max(-lim, Math.min(lim, dy));
+  const cw = Math.max(1, Math.min(w, Math.round(w / z)));
+  const ch = Math.max(1, Math.min(h, Math.round(h / z)));
+  const left = Math.max(0, Math.min(w - cw, Math.round((w * (lim - x)) / z)));
+  const top = Math.max(0, Math.min(h - ch, Math.round((h * (lim - y)) / z)));
+  return sharp(jpeg).extract({ left, top, width: cw, height: ch }).resize(w, h, { kernel: 'lanczos3' }).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+}
+
 /** The photo cut to the canvas's shape around its centre, so a dragged position lands where the sketch showed it. */
 export async function centreCrop(jpeg: Buffer, w: number, h: number): Promise<Buffer> {
   const meta = await sharp(jpeg).metadata();

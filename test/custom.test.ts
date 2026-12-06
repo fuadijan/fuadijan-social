@@ -110,6 +110,10 @@ describe('the Create flow', () => {
     expect(cleanInvite({ photoX: 0.123, photoY: 0.9 })).toEqual({ date: null, time: '', message: '', photoX: 0.12, photoY: 0.4 });
     expect(cleanInvite({ photoX: 'left', photoY: 0, photoUp: 10 })).toBeNull();
     expect(cleanInvite({ photoY: -0.05, photoUp: 30 })).toEqual({ date: null, time: '', message: '', photoY: -0.05 });
+    // A zoom keeps the photo over its frame: the shift is held to (zoom - 1) / 2; zoom 1 is no zoom; at most 3.
+    expect(cleanInvite({ photoZoom: 1.5, photoX: 0.4, photoY: -0.1 })).toEqual({ date: null, time: '', message: '', photoZoom: 1.5, photoX: 0.25, photoY: -0.1 });
+    expect(cleanInvite({ photoZoom: 1, photoX: 0.2 })).toEqual({ date: null, time: '', message: '', photoX: 0.2 });
+    expect(cleanInvite({ photoZoom: 9 })).toEqual({ date: null, time: '', message: '', photoZoom: 3 });
   });
 
   it("keeps the weekly night's day, the review wall's rating and quotes and the promise's statements, clamped", async () => {

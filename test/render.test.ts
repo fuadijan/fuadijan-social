@@ -344,6 +344,24 @@ describe('the occasion looks', () => {
     expect(out.map((o) => o.format)).toEqual(['feed', 'story']);
   });
 
+  it('zooms into the photo the owner framed: it still covers the frame, and the shift picks the part shown', async () => {
+    const { zoomPhoto } = await import('../src/render/compose.js');
+    const a = await sharp(karahi).metadata();
+    // Zoom 2, moved right as far as it goes (half the frame): the window is the photo's left half, top-to-bottom centre.
+    const z = await zoomPhoto(karahi, 2, 0.5, 0);
+    const b = await sharp(z).metadata();
+    expect([b.width, b.height]).toEqual([a.width, a.height]);
+    const want = await sharp(karahi).extract({ left: 0, top: Math.round(a.height! / 4), width: Math.round(a.width! / 2), height: Math.round(a.height! / 2) }).resize(64, 64, { fit: 'fill' }).greyscale().raw().toBuffer();
+    const got = await sharp(z).resize(64, 64, { fit: 'fill' }).greyscale().raw().toBuffer();
+    expect(want.reduce((t, v, i) => t + Math.abs(v - got[i]!), 0) / want.length).toBeLessThan(10);
+    // A shift past the edge is held at the edge; zoom 1 changes nothing.
+    const held = await sharp(await zoomPhoto(karahi, 2, 0.9, 0)).resize(64, 64, { fit: 'fill' }).greyscale().raw().toBuffer();
+    expect(held.reduce((t, v, i) => t + Math.abs(v - got[i]!), 0) / held.length).toBeLessThan(2);
+    expect(await zoomPhoto(karahi, 1, 0.2, 0.2)).toBe(karahi);
+    const out = await renderPost({ ...base, design: { style: 'band', layout: 'B' }, invite: { photoZoom: 1.6, photoX: 0.1, photoY: -0.2 } }, brand);
+    expect(out.map((o) => o.format)).toEqual(['feed', 'story']);
+  });
+
   it('moves the photo up for a dish low in the frame: the top is trimmed, Night fills in at the bottom', async () => {
     const { shiftPhotoUp } = await import('../src/render/compose.js');
     const up = await shiftPhotoUp(karahi, 0.2, brand.colors.night);

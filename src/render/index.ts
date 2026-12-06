@@ -7,7 +7,7 @@ import type { z } from 'zod';
 import type { DesignSpec } from '../brain/schemas.js';
 import { loadBrand, type Brand } from './brand.js';
 import { themedBrand, type FjTheme } from './theme.js';
-import { centreCrop, composeLayoutA, composeLayoutB, composeTextOnly, shiftPhoto, type Cutout } from './compose.js';
+import { centreCrop, composeLayoutA, composeLayoutB, composeTextOnly, shiftPhoto, zoomPhoto, type Cutout } from './compose.js';
 import { photoPosition } from '../calendar/rows.js';
 import { composeFlat, composeInvite, composePoster } from './compose-styles.js';
 import { templateEntry, templateKeyFor, type TemplateKey } from './registry.js';
@@ -92,6 +92,7 @@ export interface LookDetails {
   photoUp?: number;
   photoX?: number;
   photoY?: number;
+  photoZoom?: number;
 }
 
 /** The owner's text side and lead-in as design fields; they win over the art director and the critic. */
@@ -138,10 +139,14 @@ export interface RenderOutput { format: 'feed' | 'story' | 'carousel' | 'reel-co
 export async function renderPost(raw: RenderInput, kit: Brand = loadBrand()): Promise<RenderOutput[]> {
   const baseBrand = themedBrand(kit, raw.theme);
   const looked = withLook(raw);
-  // A photo the owner dragged: cut to the canvas's shape around its centre (as the sketch shows it), then moved.
+  // A photo the owner framed: cut to the canvas's shape around its centre (as the sketch shows it), then zoomed and
+  // moved inside the frame, or (a first drag, without a zoom) moved with the side it leaves filled.
   const at = photoPosition(looked.invite);
-  const moved = async (img: Buffer, [w, h]: readonly [number, number]) => shiftPhoto(await centreCrop(img, w, h), at.x, at.y, baseBrand.colors.night);
-  const input = at.x || at.y ? {
+  const moved = async (img: Buffer, [w, h]: readonly [number, number]) => {
+    const framed = await centreCrop(img, w, h);
+    return at.zoom ? zoomPhoto(framed, at.zoom, at.x, at.y) : shiftPhoto(framed, at.x, at.y, baseBrand.colors.night);
+  };
+  const input = at.zoom || at.x || at.y ? {
     ...looked,
     photo: looked.photo ? await moved(looked.photo, baseBrand.canvas.feed) : null,
     storyPhoto: looked.storyPhoto ? await moved(looked.storyPhoto, baseBrand.canvas.story) : looked.storyPhoto,

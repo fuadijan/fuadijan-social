@@ -256,6 +256,8 @@ export interface InviteDetails {
   /** Where the owner dragged the photo, as a share of its width (right +) and height (down +), -0.4 to 0.4. */
   photoX?: number;
   photoY?: number;
+  /** Zoomed in 1 to 3 times: the photo covers its frame and photoX/photoY stay within (zoom - 1) / 2. */
+  photoZoom?: number;
   /** Before dragging: the photo moved up by 10, 20 or 30 % of its height (read as photoY -0.1, -0.2, -0.3). */
   photoUp?: number;
 }

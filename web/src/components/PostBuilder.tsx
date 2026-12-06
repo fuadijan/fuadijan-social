@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Button } from './fj';
 import type { InviteDetails, PostWording, StyleKey, Wording, WordingLibrary } from '../types';
 
@@ -248,24 +248,56 @@ const PHOTO_LOOKS: (StyleKey | 'auto')[] = ['auto', 'band', 'split', 'invite', '
 const PHOTO_MOVE_MAX = 0.4;
 const fitMove = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(-PHOTO_MOVE_MAX, Math.min(PHOTO_MOVE_MAX, v)) * 100) / 100 : 0) || 0;
 
-/** Where the photo sits: dragged, or one of the old "move it up" choices (10, 20, 30), or as it is. */
-export function lookPosition(i: Pick<InviteDetails, 'photoX' | 'photoY' | 'photoUp'> | null | undefined): { x: number; y: number } {
+/** How far the owner may zoom in (the design allows the same). */
+export const PHOTO_ZOOM_MAX = 3;
+const r2 = (v: number) => Math.round(v * 100) / 100 || 0;
+/** How far a photo zoomed `zoom` times can move each way and still cover its frame. */
+const panLimit = (zoom: number) => Math.floor(((zoom - 1) / 2) * 100) / 100;
+const clampPan = (v: number, lim: number) => r2(Math.max(-lim, Math.min(lim, Number.isFinite(v) ? v : 0)));
+
+/** The photo's framing: a zoom (1 to 3) and how far the zoomed photo moved, as a share of the frame. */
+export interface PhotoFrame { x: number; y: number; zoom: number }
+
+/**
+ * Where the photo sits. With a zoom: the zoomed photo's shift, kept inside the frame. Without (zoom null): a first drag,
+ * whose side was filled with the dark ground, or one of the old "move it up" choices (10, 20, 30), or as it is.
+ */
+export function lookPosition(i: Pick<InviteDetails, 'photoX' | 'photoY' | 'photoUp' | 'photoZoom'> | null | undefined): { x: number; y: number; zoom: number | null } {
+  const z = typeof i?.photoZoom === 'number' ? i.photoZoom : NaN;
+  if (z > 1) {
+    const zoom = r2(Math.min(PHOTO_ZOOM_MAX, z));
+    return { x: clampPan(i?.photoX ?? 0, panLimit(zoom)), y: clampPan(i?.photoY ?? 0, panLimit(zoom)), zoom };
+  }
   const up = Number(i?.photoUp);
   const y = typeof i?.photoY === 'number' ? i.photoY : [10, 20, 30].includes(up) ? -up / 100 : 0;
-  return { x: fitMove(typeof i?.photoX === 'number' ? i.photoX : 0), y: fitMove(y) };
+  return { x: fitMove(typeof i?.photoX === 'number' ? i.photoX : 0), y: fitMove(y), zoom: null };
 }
 
-/** The look's details with the photo at `at` (the old "move it up" choice is replaced). */
-export function withPosition(i: InviteDetails, at: { x: number; y: number }): InviteDetails {
-  const x = fitMove(at.x);
-  const y = fitMove(at.y);
-  return { ...i, photoX: x || undefined, photoY: y || undefined, photoUp: undefined };
+/** A framing held to what the photo allows: zoom 1 to 3, the shift inside the frame. */
+export function frameAt(zoom: number, x: number, y: number): PhotoFrame {
+  const z = r2(Math.max(1, Math.min(PHOTO_ZOOM_MAX, Number.isFinite(zoom) ? zoom : 1)));
+  return { zoom: z, x: clampPan(x, panLimit(z)), y: clampPan(y, panLimit(z)) };
 }
 
-/** "moved up 12%, left 5%", or "as it is". */
-export function positionWords(at: { x: number; y: number }): string {
-  const bits = [at.y ? `${at.y < 0 ? 'up' : 'down'} ${Math.round(Math.abs(at.y) * 100)}%` : '', at.x ? `${at.x < 0 ? 'left' : 'right'} ${Math.round(Math.abs(at.x) * 100)}%` : ''].filter(Boolean);
-  return bits.length ? `moved ${bits.join(', ')}` : 'as it is';
+/** The framing to start a zoom or a drag from: a first drag (no zoom) becomes the smallest zoom showing the same part. */
+export function framed(at: { x: number; y: number; zoom: number | null }): PhotoFrame {
+  if (at.zoom) return frameAt(at.zoom, at.x, at.y);
+  const need = Math.max(Math.abs(at.x), Math.abs(at.y));
+  return frameAt(need ? 1 + 2 * need + 0.01 : 1, at.x, at.y);
+}
+
+/** The look's details with the photo framed at `at` (zoom 1 with no shift: as it is). */
+export function withPosition(i: InviteDetails, at: PhotoFrame): InviteDetails {
+  const f = frameAt(at.zoom, at.x, at.y);
+  const zoomed = f.zoom > 1;
+  return { ...i, photoZoom: zoomed ? f.zoom : undefined, photoX: zoomed && f.x ? f.x : undefined, photoY: zoomed && f.y ? f.y : undefined, photoUp: undefined };
+}
+
+/** "zoomed 150%, moved up 12%, left 5%", or "as it is". */
+export function positionWords(at: { x: number; y: number; zoom: number | null }): string {
+  const moves = [at.y ? `${at.y < 0 ? 'up' : 'down'} ${Math.round(Math.abs(at.y) * 100)}%` : '', at.x ? `${at.x < 0 ? 'left' : 'right'} ${Math.round(Math.abs(at.x) * 100)}%` : ''].filter(Boolean);
+  const bits = [at.zoom ? `zoomed ${Math.round(at.zoom * 100)}%` : '', moves.length ? `moved ${moves.join(', ')}` : ''].filter(Boolean);
+  return bits.length ? bits.join(', ') : 'as it is';
 }
 /** The weekly night's days, 0 = Monday, as the design numbers them. */
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -322,6 +354,7 @@ export function detailsOut(look: Look): InviteDetails | null {
   }
   if (PHOTO_LOOKS.includes(s)) {
     const at = lookPosition(i);
+    if (at.zoom) out.photoZoom = at.zoom;
     if (at.x) out.photoX = at.x;
     if (at.y) out.photoY = at.y;
   }
@@ -335,7 +368,7 @@ export function lookSummary(look: Look, name: string | undefined, postDate?: str
   if (i.side && SIDE_LOOKS.includes(look.style)) bits.push(`text on the ${i.side}`);
   if (i.accent && LEAD_LOOKS.includes(look.style)) bits.push(i.accent === 'none' ? 'no italic line' : `${i.accent} italic line${i.lead?.trim() ? ` “${i.lead.trim()}”` : ''}`);
   const at = lookPosition(i);
-  if ((at.x || at.y) && PHOTO_LOOKS.includes(look.style)) bits.push(`photo ${positionWords(at)}`);
+  if ((at.zoom || at.x || at.y) && PHOTO_LOOKS.includes(look.style)) bits.push(`photo ${positionWords(at)}`);
   return bits.join(' · ');
 }
 
@@ -604,11 +637,7 @@ export function LookStep({ n, styles, value, onChange, postDate, title }: { n: n
       {PHOTO_LOOKS.includes(value.style) ? (
         <div style={{ marginTop: 10 }}>
           <div className="sa-eyebrow">Photo position</div>
-          <div className="sa-photo-pos">
-            <span className="sa-part-words">Photo {positionWords(lookPosition(inv))}</span>
-            <Button variant="ghost" size="sm" disabled={!lookPosition(inv).x && !lookPosition(inv).y} onClick={() => onChange({ ...value, invite: withPosition(inv, { x: 0, y: 0 }) })}>Reset position</Button>
-          </div>
-          <div className="sa-note">Press on the photo in the sketch and drag it with your mouse or finger to where you want it (or click it and use the arrow keys). The side it leaves fills with the dark ground. Preview on the photo, on the last step, shows the finished design.</div>
+          <PhotoControls invite={inv} onFrame={(f) => onChange({ ...value, invite: withPosition(inv, f) })} />
         </div>
       ) : null}
     </div>
@@ -621,35 +650,115 @@ const shown = (v: PartValue | undefined, agentText: string) => (v?.pick === 'age
  * A drawing of the design with every part numbered where it goes, and what is posted with it underneath. It is a
  * sketch: the real preview, drawn on the photo, is a button away.
  */
-export function Sketch({ kind, parts, values, active, photoUrl, footer, look, lookName, postDate, onPhotoMove }: { kind: BuildKind; parts: PartKey[]; values: PartValues; active: PartKey | null; photoUrl: string | null; footer: string; look?: Look | null; lookName?: string; postDate?: string | null; onPhotoMove?: (at: { x: number; y: number }) => void }) {
-  // The photo where the owner put it; on the Look step it can be dragged (mouse, finger or pen) or nudged with the arrows.
-  const at = look && PHOTO_LOOKS.includes(look.style) ? lookPosition(look.invite) : { x: 0, y: 0 };
+/** The zoom slider, its - and + buttons, what the framing is, and Reset: under the look, beside the sketch. */
+function PhotoControls({ invite, onFrame }: { invite: InviteDetails; onFrame: (f: PhotoFrame) => void }) {
+  const at = lookPosition(invite);
+  const f = framed(at);
+  const id = useId();
+  // Zooming from the buttons or the slider keeps the middle of the frame where it is.
+  const zoomTo = (z: number) => { const n = frameAt(z, 0, 0).zoom; onFrame(frameAt(n, (f.x * n) / f.zoom, (f.y * n) / f.zoom)); };
+  return (
+    <>
+      <div className="sa-photo-pos">
+        <label className="sa-eyebrow" htmlFor={id} style={{ margin: 0 }}>Zoom</label>
+        <Button variant="secondary" size="sm" aria-label="Zoom out" disabled={f.zoom <= 1} onClick={() => zoomTo(f.zoom - 0.1)}>−</Button>
+        <input id={id} className="sa-zoom" type="range" min={100} max={PHOTO_ZOOM_MAX * 100} step={1} value={Math.round(f.zoom * 100)} onChange={(e) => zoomTo(Number(e.target.value) / 100)} />
+        <Button variant="secondary" size="sm" aria-label="Zoom in" disabled={f.zoom >= PHOTO_ZOOM_MAX} onClick={() => zoomTo(f.zoom + 0.1)}>+</Button>
+        <span className="sa-muted fj-numeric">{Math.round(f.zoom * 100)}%</span>
+      </div>
+      <div className="sa-photo-pos" style={{ marginTop: 6 }}>
+        <span className="sa-part-words">Photo {positionWords(at)}</span>
+        <Button variant="ghost" size="sm" disabled={!at.zoom && !at.x && !at.y} onClick={() => onFrame({ x: 0, y: 0, zoom: 1 })}>Reset position</Button>
+      </div>
+      <div className="sa-note">Zoom in to crop: pinch the photo in the sketch with two fingers, scroll on it with the mouse wheel, or use the slider. Then drag it with your mouse or finger (or click it and use the arrow keys, and + and −) so the part you want shows. The photo always fills the frame.</div>
+    </>
+  );
+}
+
+export function Sketch({ kind, parts, values, active, photoUrl, footer, look, lookName, postDate, onPhotoMove }: { kind: BuildKind; parts: PartKey[]; values: PartValues; active: PartKey | null; photoUrl: string | null; footer: string; look?: Look | null; lookName?: string; postDate?: string | null; onPhotoMove?: (at: PhotoFrame) => void }) {
+  // The photo where the owner put it. On the Look step it is framed on the sketch: one finger or the mouse drags it,
+  // two fingers pinch to zoom, the mouse wheel zooms, and the arrow keys and + and - do both.
+  const at = look && PHOTO_LOOKS.includes(look.style) ? lookPosition(look.invite) : { x: 0, y: 0, zoom: null };
   const movable = Boolean(onPhotoMove && photoUrl && look && PHOTO_LOOKS.includes(look.style));
-  const drag = useRef<{ id: number; sx: number; sy: number; x: number; y: number; w: number; h: number } | null>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const atRef = useRef(at);
+  atRef.current = at;
+  const moveRef = useRef(onPhotoMove);
+  moveRef.current = onPhotoMove;
+  const points = useRef(new Map<number, { x: number; y: number }>());
+  type Gesture = { kind: 'drag'; sx: number; sy: number; start: PhotoFrame } | { kind: 'pinch'; d0: number; m0: { x: number; y: number }; start: PhotoFrame };
+  const gesture = useRef<Gesture | null>(null);
+  /** A point on the sketch, as a share of its size from its middle. */
+  const rel = (cx: number, cy: number) => {
+    const r = frameRef.current!.getBoundingClientRect();
+    return { x: (cx - r.left) / (r.width || 1) - 0.5, y: (cy - r.top) / (r.height || 1) - 0.5, w: r.width || 1, h: r.height || 1 };
+  };
+  /** Zoomed to `z` around the sketch point `m`, which keeps showing the part of the photo that `m0` showed in `s`. */
+  const zoomAround = (s: PhotoFrame, z: number, m0: { x: number; y: number }, m: { x: number; y: number }) => {
+    const n = frameAt(z, 0, 0).zoom;
+    return frameAt(n, m.x - ((m0.x - s.x) * n) / s.zoom, m.y - ((m0.y - s.y) * n) / s.zoom);
+  };
+  /** A gesture starts (or starts again when a finger is added or lifted) from where the photo is now. */
+  const begin = () => {
+    const list = [...points.current.values()];
+    const start = framed(atRef.current);
+    if (list.length >= 2) {
+      const [a, b] = list as [{ x: number; y: number }, { x: number; y: number }];
+      gesture.current = { kind: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: rel((a.x + b.x) / 2, (a.y + b.y) / 2), start };
+    } else if (list.length === 1) {
+      gesture.current = { kind: 'drag', sx: list[0]!.x, sy: list[0]!.y, start };
+    } else gesture.current = null;
+  };
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (!movable || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    drag.current = null;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the drag still follows moves over the sketch */ }
-    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: at.x, y: at.y, w: r.width || 1, h: r.height || 1 };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the gesture still follows moves over the sketch */ }
+    points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    begin();
     e.preventDefault();
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
+    if (!points.current.has(e.pointerId)) return;
+    points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = gesture.current;
+    if (!g) return;
     e.preventDefault();
-    onPhotoMove!({ x: fitMove(d.x + (e.clientX - d.sx) / d.w), y: fitMove(d.y + (e.clientY - d.sy) / d.h) });
+    if (g.kind === 'pinch') {
+      const [a, b] = [...points.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      if (!b) return;
+      const z = (g.start.zoom * (Math.hypot(a.x - b.x, a.y - b.y) || 1)) / g.d0;
+      moveRef.current?.(zoomAround(g.start, z, g.m0, rel((a.x + b.x) / 2, (a.y + b.y) / 2)));
+    } else {
+      const r = rel(e.clientX, e.clientY);
+      moveRef.current?.(frameAt(g.start.zoom, g.start.x + (e.clientX - g.sx) / r.w, g.start.y + (e.clientY - g.sy) / r.h));
+    }
   };
   const up = (e: PointerEvent<HTMLDivElement>) => {
-    if (drag.current?.id === e.pointerId) drag.current = null;
+    if (!points.current.delete(e.pointerId)) return;
+    begin();
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    const s = framed(at);
     const step = e.shiftKey ? 0.05 : 0.01;
     const by = { ArrowUp: [0, -step], ArrowDown: [0, step], ArrowLeft: [-step, 0], ArrowRight: [step, 0] }[e.key];
-    if (!movable || !by) return;
+    const zoomBy = e.key === '+' || e.key === '=' ? 0.1 : e.key === '-' || e.key === '_' ? -0.1 : 0;
+    if (!movable || (!by && !zoomBy)) return;
     e.preventDefault();
-    onPhotoMove!({ x: fitMove(at.x + by[0]!), y: fitMove(at.y + by[1]!) });
+    onPhotoMove!(by ? frameAt(s.zoom, s.x + by[0]!, s.y + by[1]!) : zoomAround(s, s.zoom + zoomBy, { x: 0, y: 0 }, { x: 0, y: 0 }));
   };
+  // The mouse wheel zooms around the pointer. It is a native listener so the page does not scroll under the sketch.
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el || !movable) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const s = framed(atRef.current);
+      const m = rel(e.clientX, e.clientY);
+      moveRef.current?.(zoomAround(s, s.zoom * Math.exp(-e.deltaY * 0.0015), m, m));
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [movable]);
+  const zoomed = framed(at).zoom > 1;
   const num = (k: PartKey) => parts.indexOf(k) + 1;
   const pin = (k: PartKey) => <span className="sa-pin sa-pin--on-photo" aria-hidden="true">{num(k)}</span>;
   const cls = (k: PartKey) => `sa-sketch-part${active === k ? ' sa-sketch-part--active' : ''}`;
@@ -663,14 +772,15 @@ export function Sketch({ kind, parts, values, active, photoUrl, footer, look, lo
   return (
     <figure className="sa-sketch-wrap" aria-label="Sketch of the design, with each part numbered">
       <div
+        ref={frameRef}
         className={`sa-sketch sa-sketch--${kind}${movable ? ' sa-sketch--movable' : ''}`}
         onPointerDown={movable ? down : undefined} onPointerMove={movable ? move : undefined} onPointerUp={movable ? up : undefined} onPointerCancel={movable ? up : undefined}
         onKeyDown={movable ? key : undefined} tabIndex={movable ? 0 : undefined}
-        aria-label={movable ? `Photo ${positionWords(at)}. Drag the photo to move it, or use the arrow keys.` : undefined}
+        aria-label={movable ? `Photo ${positionWords(at)}. Drag to move the photo, pinch or scroll to zoom, or use the arrow keys and + and −.` : undefined}
       >
-        {photoUrl ? <div className="sa-sketch-img" aria-hidden="true" style={{ backgroundImage: `url(${photoUrl})`, transform: at.x || at.y ? `translate(${at.x * 100}%, ${at.y * 100}%)` : undefined }} /> : null}
+        {photoUrl ? <div className="sa-sketch-img" aria-hidden="true" style={{ backgroundImage: `url(${photoUrl})`, transform: at.zoom ? `translate(${at.x * 100}%, ${at.y * 100}%) scale(${at.zoom})` : at.x || at.y ? `translate(${at.x * 100}%, ${at.y * 100}%)` : undefined }} /> : null}
         {!photoUrl ? <span className="sa-sketch-photo">Your photo</span> : null}
-        {movable ? <span className="sa-sketch-drag" aria-hidden="true">✥ Drag the photo</span> : null}
+        {movable ? <span className="sa-sketch-drag" aria-hidden="true">{zoomed ? '✥ Drag · pinch or scroll to zoom' : '✥ Pinch or scroll to zoom, then drag'}</span> : null}
         <span className="sa-sketch-logo">FUADIJAN</span>
         {lookName ? <span className="sa-sketch-look">Look: {lookName}</span> : null}
         {kind === 'reel' && parts.includes('onscreen') ? (

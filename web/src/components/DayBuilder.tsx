@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { fileUrl, getCreateOptions, getWordings, previewDesign, remakeDesign, savePostParts, switchPostKind } from '../api';
 import { Button, Card } from './fj';
 import { EMPTY_DETAILS, LookStep, PARTS, PartStep, PartsSummary, PreviewImages, Sketch, choicesFor, detailsOut, lookSummary, partDef, startValue, withPosition, type BuildKind, type Look, type PartChoice, type PartKey, type PartValue, type PartValues } from './PostBuilder';
@@ -193,25 +193,38 @@ export function DayBuilder({ d, reload, onRebuild }: { d: DayResponse; reload: (
 
   function setPart(k: PartKey, v: PartValue) {
     setValues((all) => ({ ...all, [k]: v }));
-    setPreview(null);
     setResult(null);
   }
 
   /** The real preview, on the post's photo or on a blank one (to see where the words sit). */
+  // Once drawn, the real preview follows every change: it is drawn again a moment after the words or the look change,
+  // and an older drawing that comes back late is dropped.
+  const live = useRef<boolean | null>(null);
+  const drawn = useRef(0);
   async function showPreview(blank = false) {
+    live.current = blank;
+    const n = ++drawn.current;
     setBusy('preview');
     setResult(null);
     try {
-      setPreview(await previewDesign({
+      const p = await previewDesign({
         template: d.template, kind, label: valueOf('label').text, headline: valueOf('title').text.trim() || d.dish || d.series, line: valueOf('line').text,
         hook: valueOf('cover').text, style: look.style, dish: d.dish, date: d.date, photo: blank ? { blank: true } : { dayNo: d.dayNo }, invite: detailsOut(look),
-      }));
+      });
+      if (n === drawn.current) setPreview(p);
     } catch (e) {
-      setResult({ text: e instanceof Error ? e.message : String(e), error: true });
+      if (n === drawn.current) setResult({ text: e instanceof Error ? e.message : String(e), error: true });
     } finally {
-      setBusy(null);
+      if (n === drawn.current) setBusy(null);
     }
   }
+  const liveKey = JSON.stringify([look.style, detailsOut(look), ...parts.map((k) => valueOf(k).text)]);
+  useEffect(() => {
+    if (live.current === null) return;
+    const t = setTimeout(() => void showPreview(live.current ?? false), 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey]);
 
   /** Saves what changed and, when the design changes, makes it again once; with nothing changed, just makes it again. */
   async function save() {
@@ -244,7 +257,7 @@ export function DayBuilder({ d, reload, onRebuild }: { d: DayResponse; reload: (
 
   const saveLabel = busy === 'save' ? 'Saving…' : !changes.length ? 'Make the design again' : d.pack ? 'Save and make the design again' : 'Save';
   const sketch = <Sketch kind={kind} parts={parts} values={allValues} active={active} photoUrl={photoUrl} footer={footer} look={look} lookName={styleName} postDate={d.date}
-    onPhotoMove={step === lookStep ? (at) => { setLook((l) => ({ ...l, invite: withPosition(l.invite, at) })); setPreview(null); setResult(null); } : undefined} />;
+    onPhotoMove={step === lookStep ? (at) => { setLook((l) => ({ ...l, invite: withPosition(l.invite, at) })); setResult(null); } : undefined} />;
   return (
     <Card title={kind === 'reel' ? 'The reel, part by part' : 'The post, part by part'} id="build">
       {d.slot === 'reel' || d.slot === 'feed' ? <KindSwitch key={d.slot} d={d} reload={reload} onRebuild={onRebuild} /> : null}
@@ -265,7 +278,17 @@ export function DayBuilder({ d, reload, onRebuild }: { d: DayResponse; reload: (
           {active ? (
             <PartStep key={`${d.dayNo}-${active}`} n={step + 1} def={defs[active]} value={valueOf(active)} onChange={(v) => setPart(active, v)} />
           ) : step === lookStep ? (
-            <LookStep n={lookStep + 1} styles={styles} value={look} onChange={(v) => { setLook(v); setPreview(null); setResult(null); }} postDate={d.date} title={valueOf('title').text} />
+            <>
+              <LookStep n={lookStep + 1} styles={styles} value={look} onChange={(v) => { setLook(v); setResult(null); }} postDate={d.date} title={valueOf('title').text} />
+              <div className="sa-field" style={{ marginTop: 12 }}>
+                <div className="sa-eyebrow">See it on the photo</div>
+                <div className="sa-actions">
+                  <Button variant="secondary" size="sm" disabled={busy === 'save' || !photo} onClick={() => void showPreview()}>{busy === 'preview' ? 'Drawing…' : preview ? 'Draw it again' : 'Preview on the photo'}</Button>
+                </div>
+                <div className="sa-note">{photo ? 'Once it is drawn, the preview is drawn again a moment after you zoom, move the photo or change the look.' : 'No photo yet: the preview on a blank photo is on the last step.'}</div>
+                {preview ? <div style={{ marginTop: 10 }}><PreviewImages images={preview.images} note={preview.note} /></div> : null}
+              </div>
+            </>
           ) : (
             <>
               <PartsSummary defs={parts.map((k) => defs[k])} values={allValues} onEdit={(k) => setStep(parts.indexOf(k))} />

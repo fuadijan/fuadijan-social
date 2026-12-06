@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { createCustom, fileUrl, getCreateOptions, getWordings, previewDesign, uploadToDay } from '../api';
 import { Button, buttonClass, Card, PageHeader } from '../components/fj';
@@ -181,7 +181,6 @@ export function Create() {
   function setPart(k: PartKey, v: PartValue) {
     if (k === 'label' && v.pick.startsWith('tpl:')) setTemplate(v.pick.slice(4));
     setValues((now) => ({ ...now, [k]: v }));
-    setPreview(null);
   }
 
   /** The words the design will carry, as the server takes them. */
@@ -201,18 +200,35 @@ export function Create() {
   }
 
   /** The real preview, on the chosen photo or on a blank one (to see where the words sit). */
+  // Once drawn, the real preview follows the words and the look: drawn again a moment after they change. A new product,
+  // kind or photo clears it.
+  const live = useRef<boolean | null>(null);
+  const drawn = useRef(0);
   async function showPreview(blank = false) {
+    live.current = blank;
+    const n = ++drawn.current;
     setError(null);
     setBusy('Drawing the preview…');
     try {
       const p = blank || !photo ? { blank: true as const } : photo.kind === 'asset' ? { assetId: photo.assetId } : { dataUrl: await photoForPreview(photo.files[0]!) };
-      setPreview(await previewDesign({ template, kind, label: '', headline: text('title') || product.trim(), line: text('line'), hook: text('cover'), style, dish: product.trim(), date: theDate, photo: p, invite: inviteOut }));
+      const out = await previewDesign({ template, kind, label: '', headline: text('title') || product.trim(), line: text('line'), hook: text('cover'), style, dish: product.trim(), date: theDate, photo: p, invite: inviteOut });
+      if (n === drawn.current) setPreview(out);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (n === drawn.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(null);
+      if (n === drawn.current) setBusy(null);
     }
   }
+  useEffect(() => {
+    if (!preview) live.current = null;
+  }, [preview]);
+  const liveKey = JSON.stringify([style, inviteOut, template, ...parts.map((k) => text(k))]);
+  useEffect(() => {
+    if (live.current === null) return;
+    const t = setTimeout(() => void showPreview(live.current ?? false), 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey]);
 
   async function generate() {
     if (!canGenerate || !photo) return;
@@ -234,7 +250,7 @@ export function Create() {
   const last = step === STEPS.length - 1;
   const toggle = (f: CustomFormat) => setFormats(formats.includes(f) ? formats.filter((x) => x !== f) : [...formats, f]);
   const sketch = <Sketch kind={kind} parts={parts} values={allValues} active={active} photoUrl={photoUrl} footer={footer} look={{ style, invite }} lookName={style === 'auto' ? undefined : styleName} postDate={theDate}
-    onPhotoMove={step === lookStep ? (at) => { setInvite((i) => withPosition(i, at)); setPreview(null); } : undefined} />;
+    onPhotoMove={step === lookStep ? (at) => setInvite((i) => withPosition(i, at)) : undefined} />;
   return (
     <>
       <PageHeader title="New design" subtitle="Step by step: each part of the post is numbered on the sketch, so you see what you will get before it is made" />
@@ -264,7 +280,15 @@ export function Create() {
         {step === lookStep ? (
           <div className="sa-builder">
             <Card>
-              <LookStep n={parts.length + 1} styles={opts.styles} value={{ style, invite }} onChange={(v) => { setStyle(v.style); setInvite(v.invite); setPreview(null); }} postDate={theDate} title={text('title') || product.trim()} />
+              <LookStep n={parts.length + 1} styles={opts.styles} value={{ style, invite }} onChange={(v) => { setStyle(v.style); setInvite(v.invite); }} postDate={theDate} title={text('title') || product.trim()} />
+              <div className="sa-field" style={{ marginTop: 12 }}>
+                <div className="sa-eyebrow">See it on the photo</div>
+                <div className="sa-actions">
+                  <Button variant="secondary" size="sm" disabled={busy !== null && !preview} onClick={() => void showPreview()}>{busy === 'Drawing the preview…' ? 'Drawing…' : preview ? 'Draw it again' : 'Preview on the photo'}</Button>
+                </div>
+                <div className="sa-note">Once it is drawn, the preview is drawn again a moment after you zoom, move the photo or change the look.</div>
+                {preview ? <div style={{ marginTop: 10 }}><PreviewImages images={preview.images} note={preview.note} /></div> : null}
+              </div>
               {style !== 'auto' && opts.styles.find((s) => s.key === style)?.needsCutout ? <div className="sa-note" style={{ marginTop: 10 }}>This style needs the plate cut out of the photo; when the photo cannot give one, the design falls back to Band.</div> : null}
             </Card>
             <div className="sa-builder-sketch">{sketch}</div>

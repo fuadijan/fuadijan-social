@@ -60,6 +60,12 @@ export interface InviteDetails {
    */
   photoX?: number;
   photoY?: number;
+  /**
+   * How far the owner zoomed in, 1 to 3. With a zoom the photo always covers its frame: photoX and photoY then say
+   * how far the zoomed photo moved, as a share of the frame, at most (zoom - 1) / 2 each way, so no edge shows.
+   * Without one, photoX and photoY move the photo and the side it leaves fills with Night (the first drag).
+   */
+  photoZoom?: number;
   /** Before dragging: the photo moved up by 10, 20 or 30 % of its height. Read as photoY -0.1, -0.2 or -0.3. */
   photoUp?: number;
 }
@@ -67,13 +73,26 @@ export interface InviteDetails {
 /** How far the photo may be dragged each way, as a share of its size. */
 export const PHOTO_MOVE_MAX = 0.4;
 
-/** The photo's position from the look's details: dragged, or one of the old "move it up" choices, or none. */
-export function photoPosition(i: { photoX?: unknown; photoY?: unknown; photoUp?: unknown } | null | undefined): { x: number; y: number } {
+/** How far the owner may zoom in. */
+export const PHOTO_ZOOM_MAX = 3;
+
+/**
+ * The photo's framing from the look's details. With a zoom (over 1): the zoomed photo's shift, kept inside the frame.
+ * Without: the first drag's shift (the side it leaves filled), or one of the old "move it up" choices, or none.
+ */
+export function photoPosition(i: { photoX?: unknown; photoY?: unknown; photoUp?: unknown; photoZoom?: unknown } | null | undefined): { x: number; y: number; zoom: number | null } {
   const n = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN);
+  const z = n(i?.photoZoom);
+  if (Number.isFinite(z) && z > 1) {
+    const zoom = Math.round(Math.min(PHOTO_ZOOM_MAX, z) * 100) / 100;
+    const lim = Math.floor(((zoom - 1) / 2) * 100) / 100;
+    const pan = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(-lim, Math.min(lim, v)) * 100) / 100 : 0) || 0;
+    return { x: pan(n(i?.photoX)), y: pan(n(i?.photoY)), zoom };
+  }
   const fit = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(-PHOTO_MOVE_MAX, Math.min(PHOTO_MOVE_MAX, v)) * 100) / 100 : 0);
   const up = Number(i?.photoUp);
   const y = Number.isFinite(n(i?.photoY)) ? n(i?.photoY) : [10, 20, 30].includes(up) ? -up / 100 : 0;
-  return { x: fit(n(i?.photoX)) || 0, y: fit(y) || 0 };
+  return { x: fit(n(i?.photoX)) || 0, y: fit(y) || 0, zoom: null };
 }
 
 /**
@@ -103,6 +122,7 @@ export function cleanInvite(v: unknown, look?: string): InviteDetails | null {
   if (o.side === 'left' || o.side === 'right') out.side = o.side;
   if (o.accent === 'none' || o.accent === 'gold' || o.accent === 'orange') out.accent = o.accent;
   const at = photoPosition(o);
+  if (at.zoom) out.photoZoom = at.zoom;
   if (at.x) out.photoX = at.x;
   if (at.y) out.photoY = at.y;
   const lead = s(o.lead, 30);
